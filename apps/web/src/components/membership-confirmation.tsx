@@ -5,7 +5,7 @@ import { useEffect, useId, useRef, useState } from "react";
 import { useTenant, useTenantSlug } from "./tenant-provider";
 import { tenantApiPath } from "../lib/tenant-routing";
 import {
-  membershipFromPointInput, membershipRedemptionLimit, membershipRequest, membershipSelectionForLookup, normalizeMembershipBarcode,
+  membershipFromPointInput, membershipRedemptionLimit, membershipRequest, membershipSelectionForLookup, normalizeMembershipBarcode, membershipRankLabels,
   type MembershipLookup,
 } from "../lib/membership-checkout";
 import type { CashMembership } from "./cash-types";
@@ -78,8 +78,10 @@ function MembershipCamera({ onCode, onClose, onError }: {
 }
 
 export function MembershipDetails({ lookup }: { lookup: MembershipLookup }) {
+  const annualSpend = lookup.member.annualSpend;
   return <div className="membershipDetails">
     <div className="membershipIdentity"><strong>{lookup.member.name} 様</strong><span>会員番号 {lookup.member.number}</span></div>
+    {annualSpend && <p>会員ランク <strong>{membershipRankLabels[annualSpend.rank]}</strong> · {annualSpend.earnRatePercent}%ポイント還元</p>}
     <dl className="membershipBalances"><div><dt>現在の共通ポイント</dt><dd>{points(lookup.member.balance)}</dd></div>
       <div><dt>利用可能ポイント</dt><dd>{points(lookup.member.availablePoints)}</dd></div></dl>
     <details className="membershipHistory"><summary>この店舗のポイント履歴</summary>

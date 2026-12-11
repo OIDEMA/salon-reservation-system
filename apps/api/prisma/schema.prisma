@@ -689,6 +689,7 @@ model CashCheckout {
   @@unique([tenantId, salonId, finalizeRequestId])
   @@unique([tenantId, salonId, reverseRequestId])
   @@index([tenantId, salonId, createdAt])
+  @@index([membershipAccountId, status, finalizedAt])
 }
 
 model CashCheckoutItem {

@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
 import test from "node:test";
 import { businessDateAt } from "../src/cash-domain.js";
-import { MEMBERSHIP_POLICY } from "../src/membership-domain.js";
+import { MEMBERSHIP_POLICY, membershipAnnualSpend, membershipYear } from "../src/membership-domain.js";
 
 const databaseUrl = process.env.OPERATIONS_TEST_DATABASE_URL;
 if (databaseUrl) {
@@ -10,6 +10,16 @@ if (databaseUrl) {
   assert.ok(["localhost", "127.0.0.1", "[::1]"].includes(url.hostname) && url.pathname.endsWith("_test"), "An explicit local _test database is required.");
 }
 type Receipt = any;
+
+test("membership years start on JST dates and use February 28 outside leap years", () => {
+  const joinedAt = new Date("2024-02-29T09:00:00+09:00");
+  const end = "2025-02-27T15:00:00.000Z";
+  const firstYear = membershipYear(joinedAt, new Date("2025-02-27T14:59:59.999Z"));
+  assert.deepEqual(firstYear, { startsAt: joinedAt, endsAt: new Date(end) });
+  assert.deepEqual(membershipYear(joinedAt, new Date(end)), {
+    startsAt: new Date(end), endsAt: new Date("2026-02-27T15:00:00.000Z"),
+  });
+});
 
 test("membership redemptions, cash settlement and refunds share one PostgreSQL transaction", { skip: !databaseUrl }, async (t) => {
   process.env.DATABASE_URL = databaseUrl!;
@@ -93,13 +103,63 @@ test("membership redemptions, cash settlement and refunds share one PostgreSQL t
       assert.equal(checkout.pointsDiscountYen, 1000); assert.equal(checkout.membership.pointsToUse, 1000); assert.equal(await balance(account.id), 2000);
       const key = randomUUID(); const responses = await Promise.all([finalize(checkout, false, key), finalize(checkout, false, key)]);
       assert.deepEqual(responses.map((response) => response.statusCode), [200, 200], responses.map((response) => response.body).join("\n"));
-      const settled = responses[0].json(); assert.equal(settled.membership.pointsAwarded, 50); assert.equal(await balance(account.id), 1050);
+      const settled = responses[0].json(); assert.equal(settled.membership.pointsAwarded, 20); assert.equal(await balance(account.id), 1020);
       assert.equal(await prisma.membershipPointEntry.count({ where: { checkoutId: checkout.id } }), 2);
       assert.equal((await finalize(checkout)).statusCode, 409);
       const reverse = { requestId: randomUUID(), reason: "全額取消確認", refundRecorded: true, registerSessionId: register.id };
       const reversed = await Promise.all([call("POST", `/api/cash/checkouts/${checkout.id}/reverse`, reverse), call("POST", `/api/cash/checkouts/${checkout.id}/reverse`, reverse)]);
       assert.deepEqual(reversed.map((response) => response.statusCode), [200, 200], reversed.map((response) => response.body).join("\n"));
       assert.equal(await balance(account.id), 2000); assert.equal(await prisma.membershipPointEntry.count({ where: { checkoutId: checkout.id } }), 4);
+    });
+
+    await t.test("confirmed purchases move across tiers, and a canceled purchase lowers the rank", async () => {
+      const account = await member(0);
+      async function paidPurchase(price: number, customerId?: string) {
+        const entry = await sale(account, price, { customerId });
+        const draft = await create(entry, choice(account.id, 0));
+        const checkout = await good("PUT", `/api/cash/checkouts/${draft.id}`, body(draft, [{ method: "CARD", amountYen: price }]));
+        const settled = await finalize(checkout);
+        assert.equal(settled.statusCode, 200, settled.body);
+        return { entry, checkout, settled: settled.json() };
+      }
+      const bronze = await paidPurchase(200_000);
+      const customerId = bronze.entry.customer.id;
+      assert.equal(bronze.settled.pointsAwarded, 4_000);
+      const silver = await paidPurchase(300_000, customerId);
+      assert.equal(silver.settled.pointsAwarded, 9_000);
+      const gold = await paidPurchase(100, customerId);
+      assert.equal(gold.settled.pointsAwarded, 5);
+      const current = await membershipAnnualSpend(prisma, account, new Date());
+      assert.equal(current.spentYen, 500_100);
+      assert.equal(current.rank, "Gold");
+
+      const rollback = await call("POST", `/api/cash/checkouts/${silver.checkout.id}/reverse`, {
+        requestId: randomUUID(), reason: "全額返金", refundRecorded: true, registerSessionId: register.id,
+      });
+      assert.equal(rollback.statusCode, 200, rollback.body);
+      assert.equal((await membershipAnnualSpend(prisma, account, new Date())).spentYen, 200_100);
+      assert.equal((await paidPurchase(100, customerId)).settled.pointsAwarded, 3);
+      assert.equal((await prisma.cashCheckout.findUniqueOrThrow({ where: { id: gold.checkout.id } })).pointsAwarded, 5);
+
+      const afterAnniversary = await membershipAnnualSpend(prisma, account, current.endsAt);
+      assert.equal(afterAnniversary.spentYen, 0);
+      assert.equal(afterAnniversary.rank, "Bronze");
+    });
+
+    await t.test("concurrent finalizations award points based on the preceding committed purchase", async () => {
+      const account = await member(0);
+      const first = await sale(account, 200_000);
+      const second = await sale(account, 200_000, { customerId: first.customer.id });
+      async function preparedSale(entry: typeof first) {
+        const draft = await create(entry, choice(account.id, 0));
+        return good("PUT", `/api/cash/checkouts/${draft.id}`, body(draft, [{ method: "CARD", amountYen: 200_000 }]));
+      }
+      const a = await preparedSale(first);
+      const b = await preparedSale(second);
+      const settlements = await Promise.all([finalize(a), finalize(b)]);
+      assert.deepEqual(settlements.map((response) => response.statusCode), [200, 200], settlements.map((response) => response.body).join("\n"));
+      assert.deepEqual(settlements.map((response) => response.json().pointsAwarded).sort((a, b) => a - b), [4_000, 6_000]);
+      assert.equal((await membershipAnnualSpend(prisma, account, new Date())).spentYen, 400_000);
     });
 
     await t.test("finalization rechecks the current link and rolls back points when payment validation fails", async () => {
@@ -135,13 +195,13 @@ test("membership redemptions, cash settlement and refunds share one PostgreSQL t
       assert.equal((await prisma.reservation.findUniqueOrThrow({ where: { id: entry.reservation.id } })).paymentStatus, "UNPAID");
       assert.equal((await prisma.cashCheckout.findUniqueOrThrow({ where: { id: checkout.id } })).status, "DRAFT");
       await prisma.emailOutbox.delete({ where: { id: collision.id } });
-      assert.equal((await finalize(checkout)).statusCode, 200); assert.equal(await balance(account.id), 445);
+      assert.equal((await finalize(checkout)).statusCode, 200); assert.equal(await balance(account.id), 418);
       await prisma.salonSettings.update({ where: { tenantId_salonId: scope }, data: { notifyReservationEmail: false } });
     });
 
     await t.test("spent earnings can be reversed without blocking a cash refund or returning spendable debt", async () => {
-      const account = await member(0); const earnedSale = await sale(account, 2000); let earning = await create(earnedSale, choice(account.id, 0));
-      earning = await good("PUT", `/api/cash/checkouts/${earning.id}`, body(earning, [{ method: "CASH", amountYen: 2000 }]));
+      const account = await member(0); const earnedSale = await sale(account, 5000); let earning = await create(earnedSale, choice(account.id, 0));
+      earning = await good("PUT", `/api/cash/checkouts/${earning.id}`, body(earning, [{ method: "CASH", amountYen: 5000 }]));
       assert.equal((await finalize(earning)).statusCode, 200); assert.equal(await balance(account.id), 100);
       const spentSale = await sale(account, 100, { other: true }); const spent = await create(spentSale, choice(account.id, 100));
       assert.equal((await finalize(spent, true)).statusCode, 200); assert.equal(await balance(account.id), 0);
@@ -162,14 +222,14 @@ test("membership redemptions, cash settlement and refunds share one PostgreSQL t
       let checkout = await create(entry, choice(account.id, 0));
       assert.equal((await call("PUT", `/api/cash/checkouts/${checkout.id}`, body(checkout, [], choice(account.id, 100)))).statusCode, 409);
       checkout = await good("PUT", `/api/cash/checkouts/${checkout.id}`, body(checkout, [{ method: "EXTERNAL_PREPAYMENT", amountYen: 1000, reference: "既入金確認" }], { legacyPaidAcknowledged: true }));
-      assert.equal((await finalize(checkout)).statusCode, 200); assert.equal(await balance(account.id), 550);
+      assert.equal((await finalize(checkout)).statusCode, 200); assert.equal(await balance(account.id), 520);
       assert.equal(await prisma.membershipPointEntry.count({ where: { checkoutId: checkout.id, kind: "REDEEM" } }), 0);
       const changed = await sale(account, 1000, { customerId: entry.customer.id });
       let beforePayment = await create(changed, choice(account.id, 100));
       beforePayment = await good("PUT", `/api/cash/checkouts/${beforePayment.id}`, body(beforePayment, [{ method: "EXTERNAL_PREPAYMENT", amountYen: 900, reference: "別途入金の記録" }], { legacyPaidAcknowledged: true }));
       await prisma.reservation.update({ where: { id: changed.reservation.id }, data: { paymentStatus: "PAID" } });
       const stale = await finalize(beforePayment); assert.equal(stale.statusCode, 409, stale.body); assert.match(stale.json().message, /入金済み.*ポイント/);
-      assert.equal(await balance(account.id), 550);
+      assert.equal(await balance(account.id), 520);
       assert.equal(await prisma.membershipPointEntry.count({ where: { checkoutId: beforePayment.id } }), 0);
     });
 

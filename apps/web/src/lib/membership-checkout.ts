@@ -4,8 +4,12 @@ export type MembershipHistory = {
   id: string; kind: "EARN" | "REDEEM" | "REFUND" | "EARN_REVERSAL";
   delta: number; createdAt: string; salonName: string; checkoutId: string | null;
 };
+export const membershipRankLabels = { Bronze: "ブロンズ", Silver: "シルバー", Gold: "ゴールド" } as const;
+type MembershipRank = keyof typeof membershipRankLabels;
+type AnnualSpend = { rank: MembershipRank; earnRatePercent: number };
+
 export type MembershipLookup = {
-  member: { id: string; number: string; name: string; balance: number; availablePoints: number; qualifyingPoints: number };
+  member: { id: string; number: string; name: string; balance: number; availablePoints: number; qualifyingPoints: number; annualSpend?: AnnualSpend };
   linkStatus: "LINKED" | "UNLINKED" | "MISMATCH";
   customerId: string | null;
   policy: { version: string; pointValueYen: 1; redemptionUnit: 100; earnYenUnit: number; earnPoints: number };
@@ -23,6 +27,13 @@ export function normalizeMembershipBarcode(value: string): string {
   return barcode;
 }
 
+function readAnnualSpend(value: unknown): AnnualSpend {
+  const { rank, earnRatePercent } = row(value);
+  if (rank !== "Bronze" && rank !== "Silver" && rank !== "Gold") return invalid();
+  if (earnRatePercent !== 2 && earnRatePercent !== 3 && earnRatePercent !== 5) return invalid();
+  return { rank, earnRatePercent };
+}
+
 export function readMembershipLookup(value: unknown): MembershipLookup {
   const result = row(value); const member = row(result.member); const policy = row(result.policy);
   const memberNumber = text(member.number, 13);
@@ -32,7 +43,8 @@ export function readMembershipLookup(value: unknown): MembershipLookup {
   if (result.linkStatus === "LINKED" && !customerId) return invalid();
   return {
     member: { id: text(member.id), number: memberNumber, name: text(member.name), balance: integer(member.balance),
-      availablePoints: integer(member.availablePoints, 0), qualifyingPoints: integer(member.qualifyingPoints, 0) },
+      availablePoints: integer(member.availablePoints, 0), qualifyingPoints: integer(member.qualifyingPoints, 0),
+      ...(member.annualSpend === undefined ? {} : { annualSpend: readAnnualSpend(member.annualSpend) }) },
     linkStatus: result.linkStatus as MembershipLookup["linkStatus"], customerId,
     policy: { version: text(policy.version, 100), pointValueYen: 1, redemptionUnit: 100,
       earnYenUnit: integer(policy.earnYenUnit, 1), earnPoints: integer(policy.earnPoints, 1) },

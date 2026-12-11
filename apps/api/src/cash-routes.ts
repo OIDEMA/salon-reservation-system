@@ -281,7 +281,7 @@ export function registerCashRoutes(server: FastifyInstance) {
         pointsToUse: selection.pointsToUse, totalYen: totals.totalYen, policyVersion: selection.pointPolicyVersion, actorUserId: context.user.id
       }) : null;
       await tx.cashCheckout.updateMany({ where: { ...scope(context), id, status: "DRAFT", version: input.version }, data: {
-        status: "FINALIZED", version: { increment: 1 }, finalizedAt: new Date(), finalizedByUserId: context.user.id,
+        status: "FINALIZED", version: { increment: 1 }, finalizedAt: pointResult?.finalizedAt ?? new Date(), finalizedByUserId: context.user.id,
         finalizeRequestId: input.requestId, finalizeRequestHash: hash, legacyPaymentStatus: reservation.paymentStatus,
         finalizedSessionId: register.id,
         ...(selection ? { membershipSnapshot: membership.snapshot!, pointsAwarded: pointResult!.pointsAwarded } : {}),

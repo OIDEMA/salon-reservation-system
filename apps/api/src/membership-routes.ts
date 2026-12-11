@@ -6,7 +6,7 @@ import { requireMemberIdentity } from "./member-auth.js";
 import { publishedMemberTenants, type MemberIdentity } from "./member-booking-domain.js";
 import { requireOperationContext, lockOperation, operationAudit } from "./operations-support.js";
 import {
-  MEMBERSHIP_POLICY, MembershipError, membershipAssert, membershipBalance,
+  MEMBERSHIP_POLICY, MembershipError, membershipAssert, membershipAnnualSpend, membershipBalance,
   membershipEnrollmentSchema, membershipLinkSchema, membershipLookupSchema,
   membershipSafeError, parseMembershipBarcode, requireMembershipProgram,
 } from "./membership-domain.js";
@@ -44,19 +44,20 @@ async function consumeAttempt(database: PrismaClient, actorKey: string, programI
   membershipAssert(rate.attempts <= 120, "MEMBERSHIP_RATE_LIMIT", "操作が集中しています。時間をおいて再試行してください。", 429);
 }
 const scope = (context: Context) => ({ tenantId: context.tenant.id, salonId: context.salon.id });
-async function receptionDto(tx: Tx, context: Context, programId: string, accountId: string, customerId: string | null) {
+async function receptionDto(tx: Tx, context: Context, programId: string, accountId: string, customerId: string | null, asOf: Date) {
   const account = await tx.membershipAccount.findFirst({ where: { id: accountId, programId, active: true } });
   membershipAssert(account, "MEMBERSHIP_NOT_FOUND", "会員情報が見つかりません。会員証をご確認ください。", 404);
-  const [ownLink, targetLink, totals, entries] = await Promise.all([
+  const [ownLink, targetLink, totals, annualSpend, entries] = await Promise.all([
     tx.membershipCustomerLink.findFirst({ where: { ...scope(context), programId, accountId: account.id } }),
     customerId ? tx.membershipCustomerLink.findFirst({ where: { ...scope(context), customerId } }) : null,
     membershipBalance(tx, account.id, programId),
+    membershipAnnualSpend(tx, account, asOf),
     tx.membershipPointEntry.findMany({ where: { ...scope(context), programId, accountId: account.id },
       include: { salon: { select: { name: true } } }, orderBy: [{ createdAt: "desc" }, { id: "desc" }], take: 50 }),
   ]);
   const mismatched = Boolean(customerId && (ownLink && ownLink.customerId !== customerId || targetLink && targetLink.accountId !== account.id));
   const linkStatus = mismatched ? "MISMATCH" : ownLink && (!customerId || ownLink.customerId === customerId) ? "LINKED" : "UNLINKED";
-  return { member: { id: account.id, number: account.memberNumber, name: account.displayName, ...totals },
+  return { member: { id: account.id, number: account.memberNumber, name: account.displayName, ...totals, annualSpend },
     linkStatus, customerId: customerId ?? ownLink?.customerId ?? null, policy: MEMBERSHIP_POLICY,
     history: entries.map((entry) => ({ id: entry.id, kind: entry.kind, delta: entry.delta, createdAt: entry.createdAt.toISOString(), salonName: entry.salon.name, checkoutId: entry.checkoutId })) };
 }
@@ -73,14 +74,15 @@ async function targetCustomer(tx: Tx, context: Context, input: { checkoutId?: st
   }
   return null;
 }
-async function memberDto(database: PrismaClient | Tx, identity: MemberIdentity, programId: string) {
+async function memberDto(database: PrismaClient | Tx, identity: MemberIdentity, programId: string, asOf: Date) {
   const publication = publishedMemberTenants();
   const account = await database.membershipAccount.findUnique({ where: { programId_projectId_uid: { programId, ...identity } }, include: { program: {
     include: { tenant: { select: { slug: true, name: true, status: true } } },
   } } });
   membershipAssert(account, "MEMBERSHIP_NOT_REGISTERED", "この会員プログラムへの登録が必要です。", 404);
-  const [totals, entries, checkouts] = await Promise.all([
+  const [totals, annualSpend, entries, checkouts] = await Promise.all([
     membershipBalance(database, account.id, programId),
+    membershipAnnualSpend(database, account, asOf),
     database.membershipPointEntry.findMany({ where: { programId, accountId: account.id }, include: { salon: { select: { name: true } } },
       orderBy: [{ createdAt: "desc" }, { id: "desc" }], take: 51 }),
     database.cashCheckout.findMany({ where: { membershipAccountId: account.id, status: { in: ["FINALIZED", "REVERSED"] } },
@@ -93,7 +95,7 @@ async function memberDto(database: PrismaClient | Tx, identity: MemberIdentity, 
   const active = account.active && account.program.active && publicTenants.length > 0;
   return { program: { id: account.program.id, name: account.program.name, pointPolicy: MEMBERSHIP_POLICY,
       publicTenants, brands: [...new Set(publicTenants.map((tenant) => tenant.brandId))], enrolled: true, canEnroll: active },
-    member: { id: account.id, number: account.memberNumber, name: account.displayName, active }, ...totals,
+    member: { id: account.id, number: account.memberNumber, name: account.displayName, active }, ...totals, annualSpend,
     availablePoints: active ? totals.availablePoints : 0,
     transactions: entries.slice(0, 50).map((entry) => ({ id: entry.id, date: entry.createdAt.toISOString(), description: `${entry.salon.name} ${kindLabels[entry.kind]}`,
       amount: entry.delta, kind: entry.kind, ...(entry.checkoutId ? { visitId: entry.checkoutId } : {}) })),
@@ -130,7 +132,7 @@ export function registerMembershipRoutes(server: FastifyInstance, dependencies: 
         const account = await tx.membershipAccount.findFirst({ where: { programId: program.id, memberNumber: number, active: true }, select: { id: true } });
         membershipAssert(account, "MEMBERSHIP_NOT_FOUND", "会員情報が見つかりません。会員証をご確認ください。", 404);
         const customerId = await targetCustomer(tx, context, input);
-        const result = await receptionDto(tx, context, program.id, account.id, customerId);
+        const result = await receptionDto(tx, context, program.id, account.id, customerId, now());
         await operationAudit(tx, context, request, { action: "membership.lookup", resource: "membershipAccount", resourceId: account.id, metadata: { programId: program.id } });
         return result;
       });
@@ -158,7 +160,7 @@ export function registerMembershipRoutes(server: FastifyInstance, dependencies: 
           await tx.membershipCustomerLink.create({ data: { ...scope(context), customerId: id, accountId: account.id, programId: program.id, linkedByUserId: context.user.id } });
           await operationAudit(tx, context, request, { action: "membership.customer.link", resource: "customer", resourceId: id, metadata: { programId: program.id, membershipAccountId: account.id } });
         }
-        return receptionDto(tx, context, program.id, account.id, id);
+        return receptionDto(tx, context, program.id, account.id, id, now());
       });
     });
 
@@ -175,7 +177,7 @@ export function registerMembershipRoutes(server: FastifyInstance, dependencies: 
         membershipAssert(customer, "CUSTOMER_NOT_FOUND", "お客様が見つかりません。", 404);
         const link = await tx.membershipCustomerLink.findFirst({ where: { ...scope(context), customerId: id, programId: program.id } });
         if (!link) return { member: null, linkStatus: "UNLINKED", customerId: id, policy: MEMBERSHIP_POLICY, history: [] };
-        return receptionDto(tx, context, program.id, link.accountId, id);
+        return receptionDto(tx, context, program.id, link.accountId, id, now());
       });
     });
   });
@@ -214,7 +216,7 @@ export function registerMembershipRoutes(server: FastifyInstance, dependencies: 
       const own = await database.membershipAccount.findUnique({ where: { programId_projectId_uid: { programId, ...identity } }, select: { id: true } });
       membershipAssert(own, "MEMBERSHIP_NOT_REGISTERED", "この会員プログラムへの登録が必要です。", 404);
       await consumeAttempt(database, `member:${identity.projectId}:${identity.uid}`, programId, now());
-      return database.$transaction((tx) => memberDto(tx, identity, programId), { isolationLevel: Prisma.TransactionIsolationLevel.RepeatableRead });
+      return database.$transaction((tx) => memberDto(tx, identity, programId, now()), { isolationLevel: Prisma.TransactionIsolationLevel.RepeatableRead });
     });
     member.post("/api/member/membership", async (request, reply) => {
       const input = membershipEnrollmentSchema.parse(request.body); const identity = identities.get(request)!;
@@ -231,7 +233,7 @@ export function registerMembershipRoutes(server: FastifyInstance, dependencies: 
         const existing = await tx.membershipAccount.findUnique({ where: { programId_projectId_uid: { programId: program.id, ...identity } } });
         membershipAssert(!existing || existing.active, "MEMBERSHIP_ACCOUNT_INACTIVE", "この会員情報は利用停止中です。店舗にお問い合わせください。", 409);
         if (!existing) await tx.membershipAccount.create({ data: { programId: program.id, ...identity, displayName: input.displayName } });
-        return { created: !existing, value: await memberDto(tx, identity, program.id) };
+        return { created: !existing, value: await memberDto(tx, identity, program.id, now()) };
       });
       return reply.code(result.created ? 201 : 200).send(result.value);
     });

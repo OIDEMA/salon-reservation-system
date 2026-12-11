@@ -35,6 +35,16 @@ test("malformed member responses cannot become a valid balance or point policy",
   }
 });
 
+test("reception shows a server-provided rank and rate", () => {
+  const current = readMembershipLookup({ ...lookup, member: {
+    ...lookup.member, annualSpend: { rank: "Silver", earnRatePercent: 3 },
+  } });
+  const html = renderToStaticMarkup(<MembershipDetails lookup={current} />);
+  assert.match(html, /シルバー/);
+  assert.match(html, /3%ポイント還元/);
+  assert.doesNotMatch(renderToStaticMarkup(<MembershipDetails lookup={lookup} />), /ポイント還元/);
+});
+
 test("redemption rounds down to 100 and respects both balance and the after-discount amount", () => {
   assert.equal(membershipRedemptionLimit(lookup, 9800), 2400);
   assert.equal(membershipRedemptionLimit(lookup, 2399), 2300);

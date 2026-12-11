@@ -144,6 +144,7 @@ test("membership API keeps tenant-owned cards, balances and staff reception sepa
       assert.equal(lookup.json().history.length, 1); assert.equal(lookup.json().history[0].salonName, a.salon.name); assert(!lookup.body.includes(b.salon.name));
       const customer = await own(); assert.equal(customer.statusCode, 200, customer.body); assert.equal(customer.json().balance, 400);
       assert.equal(customer.json().transactions.length, 2); assert.equal(customer.json().qualifyingPoints, 400);
+      assert.deepEqual({ spentYen: customer.json().annualSpend.spentYen, rank: customer.json().annualSpend.rank }, { spentYen: 0, rank: "Bronze" });
       assert.equal((await own(memberB)).json().balance, 0);
       const audit = await prisma.auditLog.findMany({ where: { tenantId: a.tenant.id, action: { startsWith: "membership." } } });
       const serialized = JSON.stringify(audit.map((entry) => entry.metadata));

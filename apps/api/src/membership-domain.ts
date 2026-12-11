@@ -5,8 +5,50 @@ type Db = Pick<Prisma.TransactionClient, "tenant" | "membershipAccount" | "membe
 type Tx = Prisma.TransactionClient;
 export const MEMBERSHIP_POLICY = Object.freeze({
   version: "beautygum-20261029-v1", pointValueYen: 1, redemptionUnit: 100,
-  earnYenUnit: 100, earnPoints: 5,
+  // Legacy response fields describe the base rate. Checkout uses the current tier.
+  earnYenUnit: 100, earnPoints: 2,
 });
+const jstOffsetMs = 9 * 60 * 60 * 1000;
+export function membershipYear(joinedAt: Date, now: Date) {
+  const joined = new Date(joinedAt.getTime() + jstOffsetMs);
+  const year = new Date(now.getTime() + jstOffsetMs).getUTCFullYear();
+  const month = joined.getUTCMonth();
+  const anniversary = (year: number) => {
+    const day = Math.min(joined.getUTCDate(), new Date(Date.UTC(year, month + 1, 0)).getUTCDate());
+    return Date.UTC(year, month, day) - jstOffsetMs;
+  };
+  const startYear = Math.max(joined.getUTCFullYear(), now.getTime() < anniversary(year) ? year - 1 : year);
+  return {
+    startsAt: new Date(Math.max(joinedAt.getTime(), anniversary(startYear))),
+    endsAt: new Date(anniversary(startYear + 1)),
+  };
+}
+
+export function membershipTier(spentYen: number) {
+  if (spentYen >= 500_000) return { rank: "Gold", earnRatePercent: 5 } as const;
+  if (spentYen >= 200_000) return { rank: "Silver", earnRatePercent: 3 } as const;
+  return { rank: "Bronze", earnRatePercent: 2 } as const;
+}
+
+export async function membershipAnnualSpend(
+  database: Pick<Tx, "cashCheckout">,
+  account: Pick<MembershipAccount, "id" | "createdAt">,
+  now: Date,
+) {
+  const period = membershipYear(account.createdAt, now);
+  const result = await database.cashCheckout.aggregate({
+    where: {
+      membershipAccountId: account.id,
+      status: "FINALIZED",
+      finalizedAt: { gte: period.startsAt, lt: period.endsAt, lte: now },
+    },
+    _sum: { totalYen: true },
+  });
+  const spentYen = result._sum.totalYen ?? 0;
+  membershipAssert(Number.isSafeInteger(spentYen) && spentYen >= 0, "MEMBERSHIP_SPEND_UNAVAILABLE", "年間購入額を確認できません。", 503);
+  return { ...period, spentYen, ...membershipTier(spentYen) };
+}
+
 export class MembershipError extends Error {
   constructor(public code: string, message: string, public statusCode = 400) { super(message); }
 }
@@ -96,7 +138,9 @@ export async function finalizeMembershipPoints(tx: Tx, input: CheckoutPointInput
     "MEMBERSHIP_AMOUNT_INVALID", "会計金額を確認してください。");
   const previous = await tx.membershipPointEntry.findMany({ where: { checkoutId: input.checkoutId, kind: { in: ["REDEEM", "EARN"] } } });
   const redeemedBefore = previous.find((entry) => entry.kind === "REDEEM");
-  const requestedEarn = Math.floor(input.totalYen / MEMBERSHIP_POLICY.earnYenUnit) * MEMBERSHIP_POLICY.earnPoints;
+  const finalizedAt = new Date();
+  const annualSpend = await membershipAnnualSpend(tx, current.account, finalizedAt);
+  const requestedEarn = Math.floor(input.totalYen / MEMBERSHIP_POLICY.earnYenUnit) * annualSpend.earnRatePercent;
   // On an identical retry, restore the old debit only for the validation step.
   // Any mismatched existing entry is rejected by writeEntry below.
   const availableBeforeRetry = current.availablePoints + (redeemedBefore?.accountId === current.account.id ? -redeemedBefore.delta : 0);
@@ -107,7 +151,7 @@ export async function finalizeMembershipPoints(tx: Tx, input: CheckoutPointInput
   }
   await writeEntry(tx, { ...input, account: current.account, kind: "REDEEM", delta: -input.pointsToUse });
   await writeEntry(tx, { ...input, account: current.account, kind: "EARN", delta: requestedEarn });
-  return { pointsAwarded: requestedEarn, pointsUsed: input.pointsToUse, ...await membershipBalance(tx, current.account.id, current.account.programId) };
+  return { pointsAwarded: requestedEarn, pointsUsed: input.pointsToUse, finalizedAt, ...await membershipBalance(tx, current.account.id, current.account.programId) };
 }
 /** Refunds restore the original account even if it is inactive or unlinked. */
 export async function reverseMembershipPoints(tx: Tx, input: {
