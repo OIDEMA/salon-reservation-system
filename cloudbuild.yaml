@@ -1,8 +1,10 @@
 steps:
   - id: verify-deployment-target
-    name: gcr.io/google.com/cloudsdktool/google-cloud-cli:slim
-    entrypoint: bash
+    name: gcr.io/google.com/cloudsdktool/google-cloud-cli:stable@sha256:fa5961bb0f42d218561e54d002ce408c13b3814dcf330ee5c10c36347bc7845e
+    env:
+      - APT_PACKAGES=python3 git
     args:
+      - bash
       - scripts/deploy-native.sh
       - --check
   - id: validate
@@ -179,9 +181,11 @@ steps:
       - push
       - asia-east1-docker.pkg.dev/$PROJECT_ID/cloud-run-source-deploy/reservation-api-relay:${COMMIT_SHA}-${BUILD_ID}
   - id: deploy-production
-    name: gcr.io/google.com/cloudsdktool/google-cloud-cli:slim
-    entrypoint: bash
+    name: gcr.io/google.com/cloudsdktool/google-cloud-cli:stable@sha256:fa5961bb0f42d218561e54d002ce408c13b3814dcf330ee5c10c36347bc7845e
+    env:
+      - APT_PACKAGES=python3 git
     args:
+      - bash
       - -euc
       - |
         python3 tests/native-deploy.test.py
