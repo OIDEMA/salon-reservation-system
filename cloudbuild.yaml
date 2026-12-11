@@ -46,6 +46,8 @@ steps:
       - --build-arg
       - NEXT_PUBLIC_FIREBASE_AUTH_DOMAIN=salon-reserve-bg.firebaseapp.com
       - --build-arg
+      - NEXT_PUBLIC_FIREBASE_CUSTOM_AUTH_DOMAIN=salon-reserve.beauty-gum.jp
+      - --build-arg
       - NEXT_PUBLIC_FIREBASE_PROJECT_ID=salon-reserve-bg
       - --build-arg
       - NEXT_PUBLIC_FIREBASE_APP_ID=1:42401528382:web:593b5bb1e23940f3052f6f
@@ -77,6 +79,10 @@ steps:
             }
           }
           if (!page.includes("サロン管理へログイン")) throw new Error("Login page content is missing");
+          for (const helper of ["handler", "iframe"]) {
+            const response = await fetch("http://127.0.0.1:8080/__/auth/" + helper, { redirect: "manual", signal: AbortSignal.timeout(15000) });
+            if (response.status !== 200 || !response.headers.get("content-type")?.includes("text/html")) throw new Error(`Firebase Auth helper $${helper} returned $${response.status}`);
+          }
           const assets = [...new Set([...page.matchAll(/(?:src|href)="([^"]*\/_next\/static\/[^"]+)"/g)].map((match) => match[1]))];
           if (!assets.length) throw new Error("Login page has no Next.js static asset");
           for (const path of [...assets, "/brand/beauty-gum-wordmark.webp"]) {

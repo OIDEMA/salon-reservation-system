@@ -20,6 +20,7 @@ import re
 import subprocess
 import time
 import urllib.error
+import urllib.parse
 import urllib.request
 
 
@@ -104,12 +105,12 @@ if redirect_config != {
 web_env = json.loads(Path("scripts/web-runtime-env.json").read_text())
 approved_env = {
     "APP_PUBLIC_ORIGIN", "APP_PUBLIC_ORIGINS", "NEXT_PUBLIC_API_BASE_URL", "NEXT_PUBLIC_FIREBASE_API_KEY",
-    "NEXT_PUBLIC_FIREBASE_AUTH_DOMAIN", "NEXT_PUBLIC_FIREBASE_PROJECT_ID",
+    "NEXT_PUBLIC_FIREBASE_AUTH_DOMAIN", "NEXT_PUBLIC_FIREBASE_CUSTOM_AUTH_DOMAIN", "NEXT_PUBLIC_FIREBASE_PROJECT_ID",
     "NEXT_PUBLIC_FIREBASE_APP_ID", "NEXT_PUBLIC_FIREBASE_MESSAGING_SENDER_ID",
 }
 if not isinstance(web_env, dict) or set(web_env) != approved_env or any(
     not isinstance(value, str) or not value or "|" in value for value in web_env.values()
-) or web_env["APP_PUBLIC_ORIGIN"] != frontend_url or web_env["APP_PUBLIC_ORIGINS"] != f"{frontend_url},{frontend_fallback_url}" or web_env["NEXT_PUBLIC_API_BASE_URL"] != api_url or web_env["NEXT_PUBLIC_FIREBASE_PROJECT_ID"] != project or web_env["NEXT_PUBLIC_FIREBASE_AUTH_DOMAIN"] != f"{project}.firebaseapp.com":
+) or web_env["APP_PUBLIC_ORIGIN"] != frontend_url or web_env["APP_PUBLIC_ORIGINS"] != f"{frontend_url},{frontend_fallback_url}" or web_env["NEXT_PUBLIC_API_BASE_URL"] != api_url or web_env["NEXT_PUBLIC_FIREBASE_PROJECT_ID"] != project or web_env["NEXT_PUBLIC_FIREBASE_AUTH_DOMAIN"] != f"{project}.firebaseapp.com" or web_env["NEXT_PUBLIC_FIREBASE_CUSTOM_AUTH_DOMAIN"] != urllib.parse.urlsplit(frontend_url).hostname:
     raise SystemExit("Cloud Run web environment must contain only approved public settings and origins.")
 
 

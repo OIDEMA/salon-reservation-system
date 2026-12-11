@@ -23,7 +23,7 @@ Google documents the direct mapping feature as Preview with possible latency lim
 ## Application and release settings
 
 - `scripts/web-runtime-env.json`: canonical `APP_PUBLIC_ORIGIN` is the custom domain. `APP_PUBLIC_ORIGINS` also allows the existing Tokyo origin for legitimate fallback sessions.
-- Firebase Authentication: add the custom hostname while retaining earlier authorized domains. The Firebase auth domain and password recovery callback stay under `salon-reserve-bg.firebaseapp.com`.
+- Firebase Authentication: keep the custom hostname in Authorized domains. Before release, add `https://salon-reserve.beauty-gum.jp/__/auth/handler` to the Firebase Google provider's existing OAuth web client's Authorized redirect URIs in Google Auth Platform. Keep the existing Firebase callback for fallback sign-in. The web application serves the Firebase sign-in helpers under `/__/auth/`. See [Firebase's reverse proxy setup](https://firebase.google.com/docs/auth/web/redirect-best-practices#proxy-requests).
 - API: retain both existing frontend origins and add the custom domain to CORS. Database connections continue to use Tokyo's pinned private secret.
 - Legacy App Hosting: its fixed, non-cacheable redirect preserves paths and queries and targets the custom domain after release checks succeed. Mutation forwarding remains disabled.
 - Session cookies remain secure and host scoped. A user signs in separately on a different hostname.
