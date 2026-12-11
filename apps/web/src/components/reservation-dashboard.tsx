@@ -649,7 +649,8 @@ export function ReservationDashboard({ initialData, renderId }: { initialData?: 
                   <div className="resourceHeader">予約枠</div>
                   {scheduleLayout.rows.map(({ row, height }) => (
                     <div className={`resourceCell ${row.active === false ? "isInactive" : ""}`} style={{ height }} key={row.id}>
-                      <span className="resourceDot" style={{ backgroundColor: row.color }} />
+                      {/* Existing rows store the old default as a hex color. */}
+                      <span className="resourceDot" style={{ backgroundColor: row.color.toLowerCase() === "#18c7bd" ? "var(--accent-highlight)" : row.color }} />
                       <div>
                         <strong>{row.label}</strong>
                         <small>{row.active === false ? "予約受付停止" : row.subtitle}</small>

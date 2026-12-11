@@ -7,8 +7,11 @@
   --line: #dfe5ec;
   --strong-line: #aab4c0;
   --charcoal: #2f3745;
-  --teal: #18c7bd;
-  --teal-dark: #0f766e;
+  --accent: #8849a5;
+  --accent-dark: #6c3482;
+  --accent-highlight: #c07ade;
+  --accent-surface: #f5eafa;
+  --accent-border: #d8b4e8;
   --green: #1f8f2e;
   --red: #c4001f;
   --amber: #d97706;
@@ -102,8 +105,8 @@ a {
   place-items: center;
   border: 2px solid #111827;
   border-radius: 8px;
-  color: var(--teal-dark);
-  background: #eefdfb;
+  color: var(--accent-dark);
+  background: var(--accent-surface);
 }
 
 .iconNav {
@@ -198,8 +201,8 @@ a {
   flex-shrink: 0;
   place-items: center;
   border-radius: 50%;
-  color: var(--teal-dark);
-  background: #e9fbf8;
+  color: var(--accent-dark);
+  background: var(--accent-surface);
 }
 
 .loginUserDetails {
@@ -241,7 +244,7 @@ a {
   border: 1px solid var(--line);
   border-radius: 9px;
   background: #fff;
-  color: var(--teal-dark);
+  color: var(--accent-dark);
   padding: 6px 10px;
   box-shadow: 0 5px 16px rgba(15, 23, 42, 0.06);
 }
@@ -394,7 +397,7 @@ a {
 }
 
 .primaryButton {
-  background: var(--teal);
+  background: var(--accent);
   color: #fff;
 }
 
@@ -509,8 +512,8 @@ a {
 }
 
 .createButton {
-  background: var(--amber);
-  color: #fff;
+  background: #d8c394;
+  color: #2f3a56;
 }
 
 .scheduleShell {
@@ -744,11 +747,11 @@ a {
   justify-content: center;
   gap: 2px;
   overflow: hidden;
-  border: 2px solid #0d9488;
+  border: 2px solid var(--accent);
   border-radius: 5px;
   padding: 6px 9px;
-  background: rgba(204, 251, 241, 0.9);
-  color: #115e59;
+  background: color-mix(in srgb, var(--accent-surface) 90%, transparent);
+  color: var(--accent-dark);
   pointer-events: none;
 }
 
@@ -796,7 +799,7 @@ a {
 
 .statusConfirmed { background: var(--green); }
 .statusPending { background: var(--red); }
-.statusArrived { background: var(--teal-dark); }
+.statusArrived { background: #0f766e; }
 .statusCompleted { background: var(--blue); }
 .statusCancelled { background: #52525b; }
 .statusWaitlist { background: var(--amber); }
@@ -1139,8 +1142,8 @@ a {
 
 .adminNavItem:hover,
 .adminNavItem.isActive {
-  color: #0f766e;
-  background: #e9fbf8;
+  color: var(--accent-dark);
+  background: var(--accent-surface);
 }
 
 .adminWorkspace {
@@ -1629,8 +1632,8 @@ a {
 }
 
 .calendarDay.isToday {
-  background: #f0fdfa;
-  box-shadow: inset 0 0 0 2px var(--teal-dark);
+  background: var(--accent-surface);
+  box-shadow: inset 0 0 0 2px var(--accent-dark);
 }
 
 .calendarDayHead {
@@ -1657,7 +1660,7 @@ a {
 }
 
 .dayReservations span {
-  color: #0f766e;
+  color: var(--accent-dark);
   font-size: 12px;
   font-weight: 900;
 }
@@ -1942,10 +1945,10 @@ a {
 .reservationCustomerSelected {
   justify-content: space-between;
   padding: 12px;
-  border: 1px solid #99d5ce;
+  border: 1px solid var(--accent-border);
   border-radius: 8px;
-  background: #effcf9;
-  color: #0f766e;
+  background: var(--accent-surface);
+  color: var(--accent-dark);
   font-size: 13px;
 }
 
@@ -1988,7 +1991,7 @@ a {
 
 .reservationCustomerResults button:hover,
 .reservationCustomerResults button:focus-visible {
-  background: #effcf9;
+  background: var(--accent-surface);
 }
 
 .reservationCustomerResults button > span:first-child {
@@ -2024,7 +2027,7 @@ a {
 }
 
 .reservationStaffActions a {
-  color: #0f766e;
+  color: var(--accent-dark);
   text-decoration: underline;
   text-underline-offset: 3px;
 }
@@ -2097,9 +2100,9 @@ a {
 
 .menuChoice.isSelected,
 .staffChoice.isSelected {
-  border-color: #0f766e;
-  background: #f0fdfa;
-  box-shadow: inset 0 0 0 2px #0f766e;
+  border-color: var(--accent-dark);
+  background: var(--accent-surface);
+  box-shadow: inset 0 0 0 2px var(--accent-dark);
 }
 
 .menuChoice strong {
@@ -2168,7 +2171,7 @@ a {
 
 .summarySlot svg {
   grid-row: 1 / span 2;
-  color: var(--teal-dark);
+  color: var(--accent-dark);
 }
 
 .summarySlot strong,
@@ -2220,9 +2223,9 @@ a {
   gap: 10px;
   border: 0;
   border-radius: 8px;
-  background: var(--teal);
+  background: var(--accent);
   color: #fff;
-  box-shadow: 0 14px 28px rgba(24, 199, 189, 0.25);
+  box-shadow: 0 14px 28px color-mix(in srgb, var(--accent) 25%, transparent);
   font-size: 22px;
   font-weight: 900;
 }
@@ -2263,7 +2266,7 @@ body:has(> .authPage) {
   min-height: 100vh;
   place-items: center;
   padding: 32px;
-  background: linear-gradient(135deg, #e6fffb 0%, #f8fafc 55%, #eef2ff 100%);
+  background: linear-gradient(135deg, var(--accent-surface) 0%, #f8fafc 55%, #eef2ff 100%);
 }
 
 .authCard {
@@ -2284,7 +2287,7 @@ body:has(> .authPage) {
   display: flex;
   align-items: center;
   gap: 10px;
-  color: var(--teal-dark);
+  color: var(--accent-dark);
   font-size: 20px;
 }
 
@@ -2385,7 +2388,7 @@ body:has(> .authPage) {
 .passwordToggle:hover,
 .passwordToggle:focus-visible {
   background: #f1f5f9;
-  color: var(--teal-dark);
+  color: var(--accent-dark);
 }
 
 .authTabs {
@@ -2407,7 +2410,7 @@ body:has(> .authPage) {
 
 .authTabs button.isActive {
   background: #fff;
-  color: var(--teal-dark);
+  color: var(--accent-dark);
   box-shadow: 0 2px 8px rgba(15, 23, 42, 0.08);
 }
 
@@ -2415,7 +2418,7 @@ body:has(> .authPage) {
   min-height: 48px;
   border: 0;
   border-radius: 9px;
-  background: var(--teal);
+  background: var(--accent);
   color: #fff;
   font-size: 15px;
   font-weight: 900;
@@ -2522,7 +2525,7 @@ body:has(> .authPage) {
   justify-self: center;
   border: 0;
   background: transparent;
-  color: var(--teal-dark);
+  color: var(--accent-dark);
   padding: 2px 8px;
   font-size: 13px;
   font-weight: 900;
@@ -2532,7 +2535,7 @@ body:has(> .authPage) {
 
 .authResetLink:hover,
 .authResetLink:focus-visible {
-  color: #115e59;
+  color: var(--accent);
 }
 
 .authResetLink:disabled {
@@ -2608,8 +2611,8 @@ body:has(> .authPage) {
 }
 
 .tenantCards button:hover {
-  border-color: var(--teal);
-  background: #f0fdfa;
+  border-color: var(--accent);
+  background: var(--accent-surface);
 }
 
 .tenantCards span,
@@ -2786,8 +2789,8 @@ body:has(> .authPage) {
   height: 42px;
   place-items: center;
   border-radius: 50%;
-  background: #ccfbf1;
-  color: #0f766e;
+  background: var(--accent-surface);
+  color: var(--accent-dark);
   font-weight: 900;
 }
 
@@ -2825,7 +2828,7 @@ body:has(> .authPage) {
 }
 
 .detailPanelHeader > div > span {
-  color: var(--teal-dark);
+  color: var(--accent-dark);
   font-size: 11px;
   font-weight: 900;
   letter-spacing: 0.12em;
@@ -2953,7 +2956,7 @@ body:has(> .authPage) {
 }
 
 .masterCreateForm :is(input, select, textarea):focus-visible {
-  outline: 2px solid var(--teal-dark);
+  outline: 2px solid var(--accent-dark);
   outline-offset: 2px;
 }
 
@@ -3242,7 +3245,7 @@ body:has(> .authPage) {
 
 .timelineEditorWarning a {
   margin-left: auto;
-  color: #0f766e;
+  color: var(--accent-dark);
   text-decoration: underline;
 }
 
@@ -3330,14 +3333,14 @@ body:has(> .authPage) {
 }
 
 .settingsTabs button.isActive {
-  border-color: #99f6e4;
-  background: #ecfdf5;
-  color: #0f766e;
+  border-color: var(--accent-border);
+  background: var(--accent-surface);
+  color: var(--accent-dark);
 }
 
 .settingsTabs button:focus-visible,
 .settingsTabPanel:focus-visible {
-  outline: 3px solid rgba(20, 184, 166, 0.25);
+  outline: 3px solid color-mix(in srgb, var(--accent) 25%, transparent);
   outline-offset: 2px;
 }
 
@@ -3405,7 +3408,7 @@ body:has(> .authPage) {
 }
 
 .masterSearch:focus-within {
-  outline: 2px solid var(--teal-dark);
+  outline: 2px solid var(--accent-dark);
   outline-offset: 2px;
 }
 
@@ -3479,7 +3482,7 @@ body:has(> .authPage) {
 .checkboxField input {
   width: 18px;
   height: 18px;
-  accent-color: var(--teal-dark);
+  accent-color: var(--accent-dark);
 }
 
 .shiftManager {
