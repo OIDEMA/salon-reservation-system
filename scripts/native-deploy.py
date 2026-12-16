@@ -212,6 +212,37 @@ def run_resource_finished(resource):
     return True
 
 
+def email_execution_failed_before_start(request, execution, deadline):
+    """Confirm a terminal VPC startup failure for which Cloud Run omitted both timestamps."""
+    generation = execution.get("generation")
+    if ("startTime" in execution or "completionTime" in execution
+            or not isinstance(generation, str) or not re.fullmatch(r"[1-9][0-9]*", generation)
+            or execution.get("observedGeneration") != generation
+            or type(execution.get("taskCount")) is not int or execution["taskCount"] != 1):
+        return False
+    for key in ("succeededCount", "failedCount", "cancelledCount", "retriedCount"):
+        if type(execution.get(key, 0)) is not int or execution.get(key, 0) != 0:
+            return False
+    conditions = execution.get("conditions")
+    if not isinstance(conditions, list) or not all(isinstance(item, dict) for item in conditions):
+        return False
+    for kind in ("Completed", "Started", "ResourcesAvailable"):
+        matches = [item for item in conditions if item.get("type") == kind]
+        if (len(matches) != 1 or matches[0].get("state") != "CONDITION_FAILED"
+                or matches[0].get("reason") != "VPC_NETWORK_NOT_FOUND"):
+            return False
+    # The execution name has already been validated against the exact project and Job.
+    # An empty result must include deleted tasks and have no further pages.
+    if deadline is not None and time.monotonic() >= deadline:
+        raise RuntimeError("Email worker drain deadline exceeded; API deployment remains blocked.")
+    tasks = request("GET", "https://run.googleapis.com/v2/" + execution["name"] + "/tasks?pageSize=1&showDeleted=true")
+    if (not isinstance(tasks, dict) or set(tasks) - {"tasks", "nextPageToken"}
+            or tasks.get("tasks", []) != [] or tasks.get("nextPageToken", "") != ""):
+        return False
+    print(f"Confirmed terminal VPC failure with no tasks before startup: {execution['name']}", flush=True)
+    return True
+
+
 def unfinished_old_email_executions(request, expected_image, api_region=API_REGION, deadline=None):
     """Inspect every execution, including deleted resources, before new producers.
 
@@ -247,12 +278,12 @@ def unfinished_old_email_executions(request, expected_image, api_region=API_REGI
                 raise RuntimeError("Email worker execution has an unknown image; deployment remains fenced.")
             if containers[0]["image"] == expected_image:
                 continue
-            # Protobuf omits false/zero fields; completionTime is only present
-            # after completion. A queued old execution is also unsafe to bypass.
-            if (not isinstance(execution.get("completionTime"), str) or not execution["completionTime"]
-                    or execution.get("reconciling", False) is not False
+            # Protobuf omits false/zero fields. Queued and ambiguous executions block deployment.
+            completed = isinstance(execution.get("completionTime"), str) and bool(execution["completionTime"])
+            if (execution.get("reconciling", False) is not False
                     or type(execution.get("runningCount", 0)) is not int
-                    or execution.get("runningCount", 0) != 0):
+                    or execution.get("runningCount", 0) != 0
+                    or (not completed and not email_execution_failed_before_start(request, execution, deadline))):
                 pending.add(execution["name"])
         next_token = page.get("nextPageToken", "")
         if not isinstance(next_token, str) or next_token in seen_tokens:

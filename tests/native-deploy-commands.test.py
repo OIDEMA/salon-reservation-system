@@ -23,6 +23,7 @@ API_DIGEST = f'{API_REPOSITORY}@sha256:{"f" * 64}'
 API_RESOURCE = 'projects/salon-reserve-bg/locations/asia-northeast1/services/reservation-api'
 API_REVISION = API_RESOURCE + '/revisions/reservation-api-00021-tokyo'
 EMAIL_EXECUTION = 'projects/salon-reserve-bg/locations/asia-northeast1/jobs/reservation-email-outbox/executions/reservation-email-outbox-test'
+OLD_EMAIL_TASKS_URL = f'https://run.googleapis.com/v2/{EMAIL_EXECUTION}-old/tasks?pageSize=1&showDeleted=true'
 DB_ENV = {'name': 'DATABASE_URL', 'valueSource': {'secretKeyRef': {'secret': 'reservation-database-url-tokyo', 'version': '1'}}}
 INVITATION_ENV = {'name': 'INVITATION_TOKEN_KEY', 'valueSource': {'secretKeyRef': {'secret': 'reservation-invitation-token-key', 'version': '1'}}}
 WEB_REPOSITORY = 'asia-east1-docker.pkg.dev/salon-reserve-bg/cloud-run-source-deploy/reservation-web'
@@ -171,12 +172,26 @@ class NativeDeploymentTests(unittest.TestCase):
                     'generation': None if bad == 'job-generation-missing' else '10',
                     'latestCreatedExecution': latest,
                 })
+            if url == OLD_EMAIL_TASKS_URL:
+                self.assertEqual(method, 'GET')
+                if bad == 'email-vpc-failure-with-task':
+                    return Response({'tasks': [{'name': EMAIL_EXECUTION + '-old/tasks/task-0'}]})
+                return Response({})
             if '/jobs/reservation-email-outbox/executions?' in url:
                 self.email_execution_reads += 1
                 if bad == 'email-execution-list-denied':
                     raise urllib.error.HTTPError(url, 403, 'denied', {}, Response({}))
                 current = {'name': EMAIL_EXECUTION, 'template': {'containers': [{'image': API_DIGEST}]}, 'runningCount': 1}
                 old = {'name': EMAIL_EXECUTION + '-old', 'template': {'containers': [{'image': API_DIGEST.replace('f' * 64, 'a' * 64)}]}, 'completionTime': '2026-10-23T00:00:00Z'}
+                if bad in ('email-vpc-failure', 'email-vpc-failure-with-task'):
+                    old.pop('completionTime')
+                    old.update({
+                        'generation': '1', 'observedGeneration': '1', 'taskCount': 1,
+                        'conditions': [
+                            {'type': kind, 'state': 'CONDITION_FAILED', 'reason': 'VPC_NETWORK_NOT_FOUND'}
+                            for kind in ('Started', 'Completed', 'ResourcesAvailable')
+                        ],
+                    })
                 if bad in ('email-old-running', 'email-old-second-page', 'email-old-queued') or bad == 'email-old-draining' and self.email_execution_reads == 1:
                     old.pop('completionTime')
                     if bad != 'email-old-queued':
@@ -714,6 +729,24 @@ class NativeDeploymentTests(unittest.TestCase):
             if event[0] == 'request' and '/jobs/reservation-email-outbox/executions?' in event[2]]
         self.assertEqual(len(lists), 3)
         self.assertTrue(all(index < first_api for index in lists))
+
+    def test_prestart_email_vpc_failure_requires_two_empty_task_checks_before_api_update(self):
+        self.run_deploy(bad='email-vpc-failure')
+        self.assertTrue(self.api_deployed)
+        intent = next(index for index, event in enumerate(self.events)
+            if event[0] == 'command' and 'apiDeployRequested' in event[1])
+        checks = [event[2] for event in self.events[:intent] if event[0] == 'request'
+            and '/jobs/reservation-email-outbox/executions' in event[2]]
+        self.assertEqual(self.email_execution_reads, 2)
+        self.assertEqual(len(checks), 4)
+        self.assertEqual(checks[1::2], [OLD_EMAIL_TASKS_URL, OLD_EMAIL_TASKS_URL])
+
+    def test_prestart_email_vpc_failure_with_a_task_keeps_producers_blocked(self):
+        with self.assertRaises(RuntimeError):
+            self.run_deploy(bad='email-vpc-failure-with-task')
+        self.assertIn(('GET', OLD_EMAIL_TASKS_URL, None), self.requests)
+        self.assertFalse(any('apiDeployRequested' in command for command in self.commands))
+        self.assertFalse(self.api_deployed or self.relay_deployed or self.web_deployed)
 
     def test_unknown_or_undrained_email_executions_block_all_producer_mutations(self):
         for bad in ('email-old-running', 'email-old-queued', 'email-old-second-page',

@@ -156,6 +156,9 @@ class FakeGoogleApi:
                 return self.relay
             if parsed.path.startswith(run_base + "/jobs/reservation-db-migrate/executions/"):
                 resource = self.execution
+            elif parsed.path == "/v2/" + EMAIL_EXECUTION_NAME + "/tasks":
+                assert query == {"pageSize": ["1"], "showDeleted": ["true"]}
+                resource = self.email_tasks
             elif parsed.path == run_base + "/jobs/reservation-email-outbox/executions":
                 assert query["showDeleted"] == ["true"]
                 resource = self.email_execution_pages[query.get("pageToken", [""])[0]]
@@ -693,6 +696,40 @@ class ProductionLeaseTests(unittest.TestCase):
         api.email_execution_pages = {"": {"executions": [current], "nextPageToken": "next"}, "next": {"executions": [old]}}
         lease.release()
         self.assertIsNone(api.owner)
+
+    def test_email_worker_vpc_failure_without_timestamps_requires_proof_no_task_started(self):
+        def failed(kind):
+            return {"type": kind, "state": "CONDITION_FAILED", "reason": "VPC_NETWORK_NOT_FOUND"}
+
+        conditions = [failed(kind) for kind in ("Completed", "Started", "ResourcesAvailable")]
+        execution = {"name": EMAIL_EXECUTION_NAME, "conditions": conditions, "taskCount": 1,
+                     "generation": "1", "observedGeneration": "1",
+                     "template": {"containers": [{"image": EXECUTION_IMAGE.replace("c" * 64, "d" * 64)}]}}
+
+        def check(changes, tasks, released=False):
+            api = FakeGoogleApi()
+            lease = self.lease(api)
+            lease.acquire()
+            native_deploy.mark_deployment_intent(api, lease.generation, "emailJobDeployRequested", "9")
+            api.email_execution_pages = {"": {"executions": [{**execution, **changes}]}}
+            api.email_tasks = tasks
+            lease.release()
+            self.assertEqual(api.owner is None, released)
+            self.assertEqual(len(api.deletes()), int(released))
+
+        check({}, {}, released=True)
+        check({}, {"tasks": []}, released=True)
+        for tasks in (None, {"error": "unavailable"}, {"tasks": [{}]}, {"tasks": None}, {"nextPageToken": "next"}, native_deploy.ApiError(403)):
+            with self.subTest(tasks=tasks):
+                check({}, tasks)
+        for changes in ({"startTime": "2026-12-12T04:07:01Z"}, {"completionTime": None}, {"taskCount": 2},
+                        {"reconciling": True}, {"runningCount": 1}, {"failedCount": 1}, {"retriedCount": 1},
+                        {"observedGeneration": "0"}, {"conditions": conditions[:2]},
+                        {"conditions": conditions + [failed("Completed")]},
+                        {"conditions": [{**conditions[0], "reason": "UNKNOWN"}, *conditions[1:]]},
+                        {"conditions": [{**conditions[0], "state": "CONDITION_PENDING"}, *conditions[1:]]}):
+            with self.subTest(changes=changes):
+                check(changes, {})
 
     def test_email_worker_drain_deadline_blocks_before_another_page_request(self):
         request = mock.Mock(return_value={"nextPageToken": "next"})
