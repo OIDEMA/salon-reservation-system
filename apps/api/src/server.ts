@@ -47,6 +47,13 @@ import { requestedSalonId, requireAuthenticatedUser, requireTenantContext, type 
 
 export const server = Fastify({
   logger: {
+    // Customer searches can contain names or phone numbers. Keep query strings out of request logs.
+    serializers: {
+      req: (request) => ({
+        method: request.method, url: request.url?.split("?", 1)[0],
+        remoteAddress: request.socket?.remoteAddress, remotePort: request.socket?.remotePort
+      })
+    },
     redact: ["req.headers.authorization", "req.headers.cookie", 'req.headers["x-firebase-appcheck"]', 'res.headers["set-cookie"]', "req.body.password", "req.body.token", "req.body.refreshToken", "req.body.barcode", "req.body.code"],
     transport:
       process.env.NODE_ENV === "production"
@@ -491,8 +498,15 @@ const corsOrigins = (process.env.CORS_ORIGINS ?? "")
   .filter(Boolean);
 
 await server.register(cors, {
-  origin: [/^http:\/\/localhost:\d+$/, ...corsOrigins],
+  origin: process.env.NODE_ENV === "production" ? corsOrigins : [/^http:\/\/localhost:\d+$/, ...corsOrigins],
   credentials: true
+});
+
+// Protect direct API clients as well as browser requests through the Next.js proxy.
+server.addHook("onRequest", async (request, reply) => {
+  if (request.url.startsWith("/api/")) {
+    reply.header("Cache-Control", "private, no-store").header("X-Content-Type-Options", "nosniff");
+  }
 });
 
 const legacyAccess = new WeakMap<FastifyRequest, TenantContext>();
@@ -520,6 +534,11 @@ server.addHook("preSerialization", async (request, _reply, payload) => {
     return { ...payload, customers: payload.customers.map(sanitize) };
   }
   return Array.isArray(payload) ? payload.map(sanitize) : sanitize(payload as Record<string, unknown>);
+});
+
+// Fastify's default 404 also copies the raw URL into the log message and response.
+server.setNotFoundHandler(async (_request, reply) => {
+  return reply.code(404).send({ statusCode: 404, error: "Not Found", message: "指定のページが見つかりません。" });
 });
 
 server.setErrorHandler((error, request, reply) => {

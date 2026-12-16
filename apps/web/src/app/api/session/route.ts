@@ -25,9 +25,9 @@ function secureCookie(request: NextRequest) {
 
 export async function GET(request: NextRequest) {
   const csrfToken = randomUUID();
-  const response = NextResponse.json({ csrfToken });
+  const response = NextResponse.json({ csrfToken }, { headers: { "Cache-Control": "private, no-store" } });
   response.cookies.set(CSRF_COOKIE, csrfToken, {
-    httpOnly: false,
+    httpOnly: true,
     secure: secureCookie(request),
     sameSite: "strict",
     path: "/",
@@ -43,7 +43,11 @@ export async function POST(request: NextRequest) {
       { status: 403 }
     );
   }
-  const input = sessionSchema.parse(await request.json());
+  const parsed = sessionSchema.safeParse(await request.json().catch(() => null));
+  if (!parsed.success) {
+    return NextResponse.json({ code: "INVALID_INPUT", message: "ログイン情報を確認してください。" }, { status: 400 });
+  }
+  const input = parsed.data;
   if (request.cookies.get(CSRF_COOKIE)?.value !== input.csrfToken) {
     return NextResponse.json(
       { code: "INVALID_CSRF_TOKEN", message: "セキュリティ確認に失敗しました。ページを再読み込みしてからお試しください。" },
@@ -68,7 +72,7 @@ export async function POST(request: NextRequest) {
     }
     throw error;
   }
-  const response = NextResponse.json({ ok: true });
+  const response = NextResponse.json({ ok: true }, { headers: { "Cache-Control": "private, no-store" } });
   response.cookies.set(SESSION_COOKIE, sessionCookie, {
     httpOnly: true,
     secure: secureCookie(request),
@@ -85,7 +89,7 @@ export async function POST(request: NextRequest) {
 
 export async function DELETE(request: NextRequest) {
   if (!sameOrigin(request)) return NextResponse.json({ message: "Invalid origin" }, { status: 403 });
-  const response = NextResponse.json({ ok: true });
+  const response = NextResponse.json({ ok: true }, { headers: { "Cache-Control": "private, no-store" } });
   response.cookies.delete(SESSION_COOKIE);
   response.cookies.delete(ACTIVE_TENANT_COOKIE);
   response.cookies.delete(ACTIVE_TENANT_SLUG_COOKIE);

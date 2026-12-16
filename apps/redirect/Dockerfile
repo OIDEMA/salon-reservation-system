@@ -1,4 +1,4 @@
-FROM node:22.23.4-bookworm-slim
+FROM node:22.24.0-bookworm-slim
 
 ENV NODE_ENV=production PORT=8080 HOSTNAME=0.0.0.0
 WORKDIR /app

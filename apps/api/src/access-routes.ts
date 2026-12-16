@@ -128,7 +128,22 @@ export function registerAccessRoutes(server: FastifyInstance, dependencies: Acce
       assertAccessAssignment(actor, undefined, undefined, input, salons.map((salon) => salon.id));
       const existing = await transaction.tenantMembership.findFirst({ where: { tenantId: context.tenant.id, user: { email } } });
       if (existing) throw new AccessPolicyError("MEMBER_ALREADY_EXISTS", "このメールアドレスは登録済みです。既存メンバーを編集してください。", 409);
-      await transaction.tenantInvitation.updateMany({ where: { tenantId: context.tenant.id, email, acceptedAt: null, revokedAt: null }, data: { revokedAt: new Date() } });
+      // Reissuing also revokes earlier invitations. Check every live grant under
+      // the tenant lock before changing any of them, without exposing its scope.
+      const now = new Date();
+      const active = { tenantId: context.tenant.id, email, acceptedAt: null, revokedAt: null, expiresAt: { gt: now } };
+      const pending = await transaction.tenantInvitation.findMany({
+        where: active,
+        select: { id: true, role: true, useCustomPermissions: true, permissions: true, salonIds: true }
+      });
+      if (pending.some((previous) => !canManageMember(actor, previous))) {
+        throw new AccessPolicyError("ACCESS_MANAGEMENT_DENIED", "権限を管理できません。");
+      }
+      if (pending.length) {
+        await transaction.tenantInvitation.updateMany({
+          where: { ...active, id: { in: pending.map((previous) => previous.id) } }, data: { revokedAt: now }
+        });
+      }
       const created = await transaction.tenantInvitation.create({ data: { id, tenantId: context.tenant.id, email, role: input.role,
         useCustomPermissions: input.useCustomPermissions, permissions: [...new Set(input.permissions)], salonIds: input.role === "OWNER" ? [] : [...new Set(input.salonIds)],
         tokenHash: hashInvitationToken(token), expiresAt, invitedByUserId: context.user.id } });

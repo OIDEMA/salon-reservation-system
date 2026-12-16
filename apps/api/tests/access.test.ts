@@ -80,17 +80,18 @@ test("invite requires matching verified identity email and is single use, revoca
   }
 });
 
-function fixture() {
+function fixture(actor: typeof owner | typeof admin = owner) {
   const tenant={id:"t",slug:"salon",name:"Salon",status:"ACTIVE"};
-  const ownerUser={id:"owner",email:"owner@example.com",displayName:"Owner",disabled:false};
+  const actorUser={id:actor.userId,email:`${actor.userId}@example.com`,displayName:actor.userId,disabled:false};
   const newUser={id:"new",email:"new@example.com",displayName:"New",disabled:false};
-  let state={members:[{...owner,tenantId:"t",user:ownerUser,tenant}],invitations:[] as any[],outbox:[] as any[],audits:[] as any[],locks:0};
-  const matches=(item:any,where:any)=> (!where?.id||item.id===where.id)&&(!where?.tenantId||item.tenantId===where.tenantId)&&
+  let state={members:[{...actor,tenantId:"t",user:actorUser,tenant}],invitations:[] as any[],outbox:[] as any[],audits:[] as any[],locks:0};
+  const matches=(item:any,where:any)=> (!where?.id||item.id===where.id||where.id.in?.includes(item.id))&&(!where?.tenantId||item.tenantId===where.tenantId)&&
     (!where?.tokenHash||item.tokenHash===where.tokenHash)&&(!where?.email||item.email===where.email)&&
-    (where?.acceptedAt!==null||item.acceptedAt===null)&&(where?.revokedAt!==null||item.revokedAt===null);
+    (where?.acceptedAt!==null||item.acceptedAt===null)&&(where?.revokedAt!==null||item.revokedAt===null)&&
+    (!where?.expiresAt||item.expiresAt>where.expiresAt.gt);
   const db:any={
     $queryRaw:async()=>{state.locks++;return[];},
-    appUser:{findUnique:async({where}:any)=>where.id===newUser.id?newUser:where.id===ownerUser.id?ownerUser:null},
+    appUser:{findUnique:async({where}:any)=>where.id===newUser.id?newUser:where.id===actorUser.id?actorUser:null},
     salon:{findMany:async()=>[{id:"a",name:"A"},{id:"b",name:"B"}]},
     tenantMembership:{
       findUnique:async({where}:any)=>state.members.find(member=>member.tenantId===where.tenantId_userId.tenantId&&member.userId===where.tenantId_userId.userId)??null,
@@ -103,16 +104,16 @@ function fixture() {
     tenantInvitation:{
       findUnique:async({where}:any)=>state.invitations.find(item=>matches(item,where))??null,
       findFirst:async({where}:any)=>state.invitations.find(item=>matches(item,where))??null,
-      findMany:async()=>state.invitations,
+      findMany:async({where}:any)=>state.invitations.filter(item=>matches(item,where)),
       create:async({data}:any)=>{const invitation={...data,createdAt:new Date(),acceptedAt:null,revokedAt:null,tenant};state.invitations.push(invitation);return invitation;},
       update:async({where,data}:any)=>{const invitation=state.invitations.find(item=>matches(item,where));Object.assign(invitation,data);return invitation;},
-      updateMany:async({where,data}:any)=>{const list=state.invitations.filter(item=>matches(item,where)&&(!where.expiresAt||item.expiresAt>where.expiresAt.gt));for(const item of list)Object.assign(item,data);return{count:list.length};}
+      updateMany:async({where,data}:any)=>{const list=state.invitations.filter(item=>matches(item,where));for(const item of list)Object.assign(item,data);return{count:list.length};}
     },
     emailOutbox:{create:async({data}:any)=>{state.outbox.push(data);return data;}},
     auditLog:{create:async({data}:any)=>{state.audits.push(data);return data;},findMany:async()=>[]},
     $transaction:async(callback:any)=>{const previous=structuredClone(state);try{return await callback(db);}catch(error){state=previous;throw error;}}
   };
-  const context={tenant,user:ownerUser,membership:state.members[0]} as any;
+  const context={tenant,user:actorUser,membership:state.members[0]} as any;
   return {db:db as PrismaClient,context,newUser,getState:()=>state};
 }
 
@@ -146,6 +147,58 @@ test("HTTP mismatching identity, cancellation and lost inviter authority deny ac
   assert.equal((await app.inject({method:"POST",url:"/api/access/invitations/accept",payload:{token:second.token}})).statusCode,403);
   assert.equal(f.getState().members.length,1);await app.close();
 }));
+test("reissuing an invitation checks every active grant before revoking any", async (t) => withInvitationKey(async () => {
+  const { status, ...input } = assignment;
+  const payload = { ...input, email: "new@example.com" };
+  const current = { ...payload, tenantId: "t", id: "current", expiresAt: new Date(Date.now() + 60_000), acceptedAt: null, revokedAt: null };
+  for (const previous of [{ role: "OWNER" }, { salonIds: ["b"] }, { permissions: ["checkout.refund"] }]) {
+    const f = fixture(admin);
+    const app = Fastify();
+    t.after(() => app.close());
+    registerAccessRoutes(app, { database: f.db, authorize: async () => f.context });
+    f.getState().invitations.push({ ...current }, { ...current, id: "restricted", ...previous });
+    const before = structuredClone(f.getState().invitations);
+    const response = await app.inject({ method: "POST", url: "/api/access/invitations", payload });
+    assert.equal(response.statusCode, 403);
+    assert.equal(response.json().message, "権限を管理できません。");
+    assert.deepEqual(f.getState().invitations, before);
+    assert.deepEqual(f.getState().outbox, []);
+    assert.deepEqual(f.getState().audits, []);
+  }
+}));
+
+test("reissuing replaces only live invitations for the same tenant and email", async (t) => withInvitationKey(async () => {
+  const f = fixture(admin);
+  const app = Fastify();
+  t.after(() => app.close());
+  registerAccessRoutes(app, { database: f.db, authorize: async () => f.context, authenticate: async () => f.newUser as any });
+  const { status, ...input } = assignment;
+  const payload = { ...input, email: f.newUser.email };
+  const previous = { ...payload, tenantId: "t", role: "OWNER", expiresAt: new Date(Date.now() + 60_000), acceptedAt: null, revokedAt: null };
+  const untouched = [
+    { ...previous, id: "expired", expiresAt: new Date(0) },
+    { ...previous, id: "revoked", revokedAt: new Date(0) },
+    { ...previous, id: "accepted", acceptedAt: new Date(0) },
+    { ...previous, id: "other-tenant", tenantId: "other" },
+    { ...previous, id: "other-email", email: "other@example.com" }
+  ];
+  f.getState().invitations.push(...structuredClone(untouched));
+  const issue = () => app.inject({ method: "POST", url: "/api/access/invitations", payload });
+  assert.equal((await issue()).statusCode, 201);
+  assert.equal((await issue()).statusCode, 201);
+  const { invitations, outbox, audits } = f.getState();
+  assert.deepEqual(invitations.slice(0, untouched.length), untouched);
+  assert.equal(invitations.length, untouched.length + 2);
+  const [first, second] = invitations.slice(untouched.length);
+  assert(first.revokedAt instanceof Date);
+  assert.equal(second.revokedAt, null);
+  assert.equal(outbox.length, 2);
+  assert.equal(audits.length, 2);
+  const accept = (token: string) => app.inject({ method: "POST", url: "/api/access/invitations/accept", payload: { token } });
+  assert.equal((await accept(deriveInvitationToken(first))).statusCode, 410);
+  assert.equal((await accept(deriveInvitationToken(second))).statusCode, 200);
+}));
+
 test("missing invitation token key fails before revocation or outbox writes",async()=>{
   const f=fixture();const app=Fastify();
   registerAccessRoutes(app,{database:f.db,authorize:async()=>f.context});

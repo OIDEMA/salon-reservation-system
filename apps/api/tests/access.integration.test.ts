@@ -85,6 +85,24 @@ test("access API with real PostgreSQL and Firebase verified identity", {skip: !t
       assert.equal((await prisma.tenantMembership.findUniqueOrThrow({where:{tenantId_userId:{tenantId:tenant.id,userId:staff.id}}})).status,"SUSPENDED");
       assert.equal(await prisma.auditLog.count({where:{tenantId:tenant.id,action:"access.member.update",resourceId:staff.id}}),2);
     });
+    await t.test("a limited admin cannot replace another salon's pending invitation", async () => {
+      const target = await identity("reissue");
+      const { status, ...input } = assignment;
+      const payload = { ...input, email: target.email };
+      const original = await app.inject({ method: "POST", url: "/api/access/invitations", headers: headers(owner),
+        payload: { ...payload, salonIds: [salon2.id] } });
+      assert.equal(original.statusCode, 201, original.body);
+      const id = original.json().invitation.id;
+      const denied = await app.inject({ method: "POST", url: "/api/access/invitations", headers: headers(limited), payload });
+      assert.equal(denied.statusCode, 403);
+      const where = { tenantId: tenant.id, email: target.email };
+      assert.equal(await prisma.tenantInvitation.count({ where }), 1);
+      assert.equal((await prisma.tenantInvitation.findUniqueOrThrow({ where: { id } })).revokedAt, null);
+      assert.equal(await prisma.emailOutbox.count({ where: { tenantId: tenant.id, recipientEmail: target.email } }), 1);
+      const replacement = await invite(owner, target);
+      assert((await prisma.tenantInvitation.findUniqueOrThrow({ where: { id } })).revokedAt);
+      assert.equal((await accept(target, replacement.token)).statusCode, 200);
+    });
     await t.test("concurrent invite acceptance creates exactly one membership and audit event",async()=>{
       const target=await identity("concurrent");const created=await invite(owner,target);
       assert(!JSON.stringify(created.body.invitation).includes("tokenHash"));

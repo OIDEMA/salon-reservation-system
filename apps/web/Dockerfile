@@ -1,4 +1,4 @@
-FROM node:22.23.4-bookworm-slim AS build
+FROM node:22.24.0-bookworm-slim AS build
 
 WORKDIR /app
 
@@ -28,7 +28,7 @@ ENV NEXT_PUBLIC_FIREBASE_MESSAGING_SENDER_ID=${NEXT_PUBLIC_FIREBASE_MESSAGING_SE
 
 RUN npm run build
 
-FROM node:22.23.4-bookworm-slim AS runtime
+FROM node:22.24.0-bookworm-slim AS runtime
 
 WORKDIR /app
 

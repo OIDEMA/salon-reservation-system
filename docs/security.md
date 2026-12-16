@@ -4,15 +4,20 @@
 
 Run `npm run audit:security` from the repository root. This checks all three lock files: the development workspace, standalone API container, and standalone web container. Cloud Build runs the same check before deployment and fails on reported vulnerabilities of any severity. Review upstream advisories as well: the npm advisory feed may lag the framework publisher.
 
-The 2026-10-22 update uses Next.js 16.4.2, Fastify 5.12.7, Firebase 12.19.0 and Firebase Admin 14.5.0. Next.js includes the fixes described in its [October security update](https://nextjs.org/blog/nextjs-security-update-october-14-2026). The API, web, redirect and validation images use Node.js 22.23.4. The web container runs on Tokyo Cloud Run, while App Hosting receives only the redirect container. Automatic Base Image Updates are disabled; future runtime fixes require a base-image update and rebuild. See [deployment verification](native-deployment.md) for the runtime and image checks.
+The 2026-12-16 dependency baseline includes Next.js 16.4.6, [Zod 4.6.7](https://github.com/advisories/GHSA-mrhx-c7xc-m3w5), [fast-xml-parser 5.12.1](https://github.com/advisories/GHSA-7cfw-w2rf-f3jc) and [semver 7.8.6](https://github.com/advisories/GHSA-rfgr-cjwv-66j6). The API, web, redirect, API relay and validation images use [Node.js 22.24.0](https://nodejs.org/en/blog/release/v22.24.0). Local developers using Node.js 24 need [24.24.0](https://nodejs.org/en/blog/release/v24.24.0) or later in that release line. The web container runs on Tokyo Cloud Run, while App Hosting receives only the redirect container. Automatic Base Image Updates are disabled; future runtime fixes require a base-image update and rebuild. See [deployment verification](native-deployment.md) for the runtime and image checks.
 
 The following overrides are intentional and must remain consistent between workspace and standalone manifests:
 
 - `@firebase/firestore` → `@grpc/grpc-js ^1.14.6`: replaces Firestore's old 1.9 dependency with a patched 1.x client. See [gRPC advisory](https://github.com/grpc/grpc-node/security/advisories/GHSA-m9gg-hp2v-232j).
+- `@prisma/config` → `effect 3.22.6` keeps Prisma 6 on a release with the [template literal validation fix](https://github.com/advisories/GHSA-7589-6fvf-x4pw).
 - `@prisma/config` → `deepmerge-ts 8.0.0`: fixes recursive graph stack exhaustion while retaining Prisma/Prisma Client 6.19.3. Version 8 changes Map merging and some TypeScript names; this application uses schema-based configuration, and Prisma generation/validation and application type checks pass. Re-evaluate when changing Prisma configuration. See [release notes](https://github.com/RebeccaStevens/deepmerge-ts/releases/tag/v8.0.0).
 - `@firebase/app 0.16.2`: matches Firebase 12.19.0's exact dependency and prevents a second App registry from being selected through peers. Without this alignment the production prerender failed with “Component auth has not been registered yet”. Verify both workspace and standalone builds when upgrading Firebase.
 
 ## Request protection
+
+Production API CORS uses only the explicit `CORS_ORIGINS` list. API responses default to `private, no-store`, and the application request logger omits query strings. The login page reads the CSRF token from the uncached JSON response. The matching cookie is HttpOnly and SameSite=Strict, with Secure enabled in production.
+
+Reissuing an invitation requires management rights over every pending, unexpired invitation for that tenant and email. If any of them exceeds the actor's role, permissions or salon scope, the API rejects the entire operation before changing invitations or queuing email.
 
 Cookie-authenticated backend proxies validate the request origin before reading or forwarding mutation bodies. An explicit Origin must match the request origin or configured public origins. If Origin is absent, a same-origin Referer or Fetch Metadata indication is required. Cross-site, opaque, and unproven requests are rejected with HTTP 403. Read methods keep their existing authentication behavior.
 
