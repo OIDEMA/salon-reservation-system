@@ -182,6 +182,7 @@ model AuditLog {
 
 model Salon {
   membershipPointEntries MembershipPointEntry[]
+  receiptPrinter ReceiptPrinter?
   historicalReservations HistoricalReservation[]
   historicalReservationImportRuns HistoricalReservationImportRun[]
   customerImportRuns CustomerImportRun[]
@@ -640,6 +641,7 @@ model CashCheckout {
   membershipSnapshot Json?
   membershipAccount MembershipAccount? @relation(fields: [membershipAccountId], references: [id], onDelete: Restrict)
   membershipPointEntries MembershipPointEntry[]
+  receiptPrintJobs ReceiptPrintJob[]
   id                       String             @id @default(uuid())
   tenantId                 String
   salonId                  String
@@ -690,6 +692,82 @@ model CashCheckout {
   @@unique([tenantId, salonId, reverseRequestId])
   @@index([tenantId, salonId, createdAt])
   @@index([membershipAccountId, status, finalizedAt])
+}
+
+enum ReceiptPrintStatus {
+  PENDING
+  DISPATCHED
+  PRINTED
+  FAILED
+  UNKNOWN
+  CANCELLED
+}
+
+enum ReceiptPrintKind {
+  RECEIPT
+  TEST
+}
+
+model ReceiptPrinter {
+  id             String   @id @default(cuid())
+  tenantId       String
+  salonId        String
+  name           String
+  paperWidth     Int      @default(80)
+  enabled        Boolean  @default(true)
+  version        Int      @default(1)
+  credentialHash String
+  digestHa1      String
+  lastSeenAt     DateTime?
+  createdAt      DateTime @default(now())
+  updatedAt      DateTime @updatedAt
+  salon          Salon    @relation(fields: [tenantId, salonId], references: [tenantId, id], onDelete: Cascade)
+  jobs           ReceiptPrintJob[]
+  digestSessions ReceiptPrinterDigestSession[]
+
+  @@unique([tenantId, salonId])
+  @@unique([tenantId, salonId, id])
+}
+
+model ReceiptPrintJob {
+  id                String             @id @default(cuid())
+  tenantId          String
+  salonId           String
+  printerId         String
+  checkoutId        String?
+  activeCheckoutId  String?
+  checkoutVersion   Int?
+  kind              ReceiptPrintKind
+  status            ReceiptPrintStatus @default(PENDING)
+  requestId         String
+  requestHash       String
+  payloadXml        String             @db.Text
+  recipientName     String?
+  description       String?
+  createdByUserId   String
+  dispatchedAt      DateTime?
+  completedAt       DateTime?
+  errorCode         String?
+  createdAt         DateTime           @default(now())
+  updatedAt         DateTime           @updatedAt
+  printer           ReceiptPrinter     @relation(fields: [tenantId, salonId, printerId], references: [tenantId, salonId, id], onDelete: Restrict)
+  checkout          CashCheckout?      @relation(fields: [tenantId, salonId, checkoutId], references: [tenantId, salonId, id], onDelete: Restrict)
+
+  @@unique([tenantId, salonId, requestId])
+  @@unique([tenantId, salonId, activeCheckoutId])
+  @@index([printerId, status, createdAt])
+  @@index([tenantId, salonId, checkoutId, createdAt])
+}
+
+model ReceiptPrinterDigestSession {
+  printerId      String
+  nonceHash      String
+  lastNonceCount BigInt
+  expiresAt      DateTime
+  printer        ReceiptPrinter @relation(fields: [printerId], references: [id], onDelete: Cascade)
+
+  @@id([printerId, nonceHash])
+  @@index([expiresAt])
 }
 
 model CashCheckoutItem {

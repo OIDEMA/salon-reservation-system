@@ -44,6 +44,7 @@ PostgreSQL is the source of truth. When no store has been registered, the applic
 - Tenant-scoped roles and audit logs for write operations
 - Checkout receipt/refund records, cash register opening/closing, and fixed closing reports
 - Customer PDF receipt emails from finalized checkouts, with a qualified issuer registration number, PDF preview, and delivery queue history
+- Epson TM-m30III-H receipt printing from Mac/Windows browsers through Server Direct Print, with per-salon device credentials and print-result history (see [setup guide](docs/receipt-printer.md))
 - Per-reservation treatment charts with finalized revisions and authenticated before/after photos
 - Member invitations, per-action permissions, and salon access limits
 

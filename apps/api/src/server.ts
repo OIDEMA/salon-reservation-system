@@ -24,6 +24,7 @@ import { runSerializable, lockOperation, operationAudit, operationError } from "
 import { assertReservationCapacity, ReservationCapacityError } from "./reservation-capacity.js";
 import { legacyPermission } from "./legacy-permissions.js";
 import { registerCashRoutes } from "./cash-routes.js";
+import { registerReceiptPrinterRoutes } from "./receipt-printer-routes.js";
 import { registerReceiptEmailRoutes } from "./receipt-email-routes.js";
 import { registerChartRoutes } from "./chart-routes.js";
 import { registerStaffImportRoutes } from "./staff-import-routes.js";
@@ -1382,6 +1383,7 @@ registerMembershipRoutes(server);
 registerStaffMobileRoutes(server);
 await registerCashRoutes(server);
 registerReceiptEmailRoutes(server);
+await registerReceiptPrinterRoutes(server);
 await registerChartRoutes(server);
 await registerStaffImportRoutes(server);
 await registerHistoryImportRoutes(server);
