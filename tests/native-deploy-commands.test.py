@@ -435,6 +435,8 @@ class NativeDeploymentTests(unittest.TestCase):
         self.assertIn(f"--image={ENV['API_IMAGE']}", mutations[0])
         self.assertIn('--set-secrets=DATABASE_URL=reservation-database-url-tokyo:1', mutations[0])
         self.assertIn('--max-retries=0', mutations[0])
+        self.assertIn('--command=node', mutations[0])
+        self.assertIn('--args=dist/src/scripts/deploy-schema.js', mutations[0])
         self.assertIn(f'--labels=native-deploy-build={BUILD}', mutations[0])
         self.assertIn('--wait', mutations[1])
         self.assertIn(f"--image={ENV['API_IMAGE']}", mutations[3])

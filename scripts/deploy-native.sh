@@ -305,7 +305,7 @@ gcloud(
     f"--labels=native-deploy-build={build_id}",
     f"--network={expected['VPC_NETWORK']}", f"--subnet={expected['VPC_SUBNET']}",
     "--vpc-egress=private-ranges-only", f"--set-secrets=DATABASE_URL={expected['DATABASE_URL_SECRET']}",
-    "--set-env-vars=DB_CONNECTIVITY=private-ip", "--command=npm", "--args=run,prisma:deploy",
+    "--set-env-vars=DB_CONNECTIVITY=private-ip", "--command=node", "--args=dist/src/scripts/deploy-schema.js",
     "--tasks=1", "--max-retries=0", "--task-timeout=10m", "--cpu=1", "--memory=512Mi", "--quiet",
 )
 job_before_execute = api_request("GET", f"{run_api}/jobs/reservation-db-migrate")

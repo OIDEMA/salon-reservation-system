@@ -627,7 +627,7 @@ def run_provisioning(api, workflow_run, commit, values, sleep=time.sleep):
                        f"--service-account=reservation-provisioner@{PROJECT}.iam.gserviceaccount.com",
                        "--network=salon-reserve-vpc", "--subnet=salon-reserve-run-asia-northeast1", "--vpc-egress=private-ranges-only",
                        "--set-secrets=DATABASE_URL=reservation-database-url-tokyo:1", "--env-vars-file=" + env_file.name,
-                       "--labels=tenant-provision-run=" + workflow_run, "--command=npm", "--args=run,tenant:provision",
+                       "--labels=tenant-provision-run=" + workflow_run, "--command=node", "--args=dist/src/scripts/provision-tenant.js",
                        "--tasks=1", "--max-retries=0", "--task-timeout=10m", "--cpu=1", "--memory=512Mi", "--quiet"]
             try:
                 subprocess.run(command, check=True, stdout=subprocess.PIPE, stderr=subprocess.PIPE, timeout=300)

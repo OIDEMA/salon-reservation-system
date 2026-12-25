@@ -1281,6 +1281,8 @@ class ProvisioningTests(unittest.TestCase):
         command = self.command.call_args[0][0]
         for value in ("--image=" + EXECUTION_IMAGE, "--region=asia-northeast1", "--set-secrets=DATABASE_URL=reservation-database-url-tokyo:1", "--subnet=salon-reserve-run-asia-northeast1", "--max-retries=0"):
             self.assertIn(value, command)
+        self.assertIn("--command=node", command)
+        self.assertIn("--args=dist/src/scripts/provision-tenant.js", command)
         self.assertEqual(captured["PROVISION_TENANT_NAME"], "A, B | Co")
         self.assertEqual(len(self.api.deletes()), 1)
         self.assertIsNone(self.api.owner)

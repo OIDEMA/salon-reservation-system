@@ -1,4 +1,5 @@
 import { spawn } from "node:child_process";
+import { createRequire } from "node:module";
 import { resolve } from "node:path";
 import { pathToFileURL } from "node:url";
 import { PrismaClient } from "@prisma/client";
@@ -76,7 +77,8 @@ export async function ensureReservationReferenceIndex(prisma: PrismaClient) {
 
 function runPrismaPush() {
   return new Promise<number>((resolve, reject) => {
-    const child = spawn("npx", ["--no-install", "prisma", "db", "push"], { stdio: "inherit", env: process.env });
+    const cli = createRequire(import.meta.url).resolve("prisma/build/index.js");
+    const child = spawn(process.execPath, [cli, "db", "push"], { stdio: "inherit", env: process.env });
     child.once("error", reject);
     child.once("exit", (code) => resolve(code ?? 1));
   });

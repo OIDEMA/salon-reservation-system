@@ -30,6 +30,12 @@ RUN npm run build
 
 FROM node:22.24.0-bookworm-slim AS runtime
 
+RUN apt-get update --error-on=any \
+  && DEBIAN_FRONTEND=noninteractive apt-get -y --no-install-recommends --no-remove upgrade \
+  && rm -rf /var/lib/apt/lists/*
+# Runtime commands use Node directly, including migration and provisioning jobs.
+RUN rm -rf /usr/local/lib/node_modules/npm /usr/local/bin/npm /usr/local/bin/npx
+
 WORKDIR /app
 
 ENV NODE_ENV=production
